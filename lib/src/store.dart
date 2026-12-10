@@ -1,0 +1,48 @@
+import 'dart:convert';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:uuid/uuid.dart';
+
+import 'models.dart';
+
+/// Everything the app remembers, kept in the phone's secure storage.
+class Store {
+  static const _s = FlutterSecureStorage();
+
+  static Future<String> deviceUuid() async {
+    var id = await _s.read(key: 'device_uuid');
+    if (id == null) {
+      id = const Uuid().v4();
+      await _s.write(key: 'device_uuid', value: id);
+    }
+    return id;
+  }
+
+  static Future<String?> token() => _s.read(key: 'device_token');
+
+  static Future<Company?> company() async {
+    final raw = await _s.read(key: 'company');
+    if (raw == null) return null;
+    try {
+      return Company.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> saveSession(String token, Company c) async {
+    await _s.write(key: 'device_token', value: token);
+    await saveCompany(c);
+  }
+
+  static Future<void> saveCompany(Company c) => _s.write(key: 'company', value: jsonEncode(c.toJson()));
+
+  /// Forget the company (keeps the device id, so the server still knows this phone).
+  static Future<void> clearSession() async {
+    await _s.delete(key: 'device_token');
+    await _s.delete(key: 'company');
+  }
+
+  static Future<bool> appLock() async => (await _s.read(key: 'app_lock')) == '1';
+  static Future<void> setAppLock(bool on) => _s.write(key: 'app_lock', value: on ? '1' : '0');
+}
