@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.dart';
 import '../models.dart';
+import 'splash.dart';
 
 const userAgentSuffix = 'EthiopiaERP/1.0';
 
@@ -29,6 +30,7 @@ class _ErpScreenState extends State<ErpScreen> {
   late final PullToRefreshController _refresh;
   double _progress = 0;
   String? _offline; // error text when the ERP page could not load
+  bool _firstLoadDone = false; // show the company splash until the ERP first appears
 
   Company get c => widget.company;
 
@@ -46,6 +48,7 @@ class _ErpScreenState extends State<ErpScreen> {
     super.didUpdateWidget(old);
     // An admin moved this user to another company: open the new ERP.
     if (old.company.erpUrl != c.erpUrl) {
+      setState(() => _firstLoadDone = false); // brand the loader for the new company
       _web?.loadUrl(urlRequest: URLRequest(url: WebUri(c.loginUrl)));
     }
   }
@@ -198,7 +201,10 @@ class _ErpScreenState extends State<ErpScreen> {
             onLoadStart: (_, _) => setState(() => _offline = null),
             onLoadStop: (_, _) {
               _refresh.endRefreshing();
-              setState(() => _progress = 1);
+              setState(() {
+                _progress = 1;
+                _firstLoadDone = true;
+              });
             },
             onProgressChanged: (_, p) {
               if (p == 100) _refresh.endRefreshing();
@@ -213,6 +219,7 @@ class _ErpScreenState extends State<ErpScreen> {
             onPermissionRequest: (_, req) async =>
                 PermissionResponse(resources: req.resources, action: PermissionResponseAction.GRANT),
           ),
+          if (!_firstLoadDone && _offline == null) Positioned.fill(child: Splash(company: c)),
           if (_offline != null)
             Positioned.fill(
               child: ColoredBox(

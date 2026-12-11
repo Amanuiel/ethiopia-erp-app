@@ -8,6 +8,7 @@ import 'src/screens/erp_screen.dart';
 import 'src/screens/lock_screen.dart';
 import 'src/screens/lookup_screen.dart';
 import 'src/screens/message_screen.dart';
+import 'src/screens/splash.dart';
 import 'src/store.dart';
 
 void main() {
@@ -49,6 +50,9 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
   Future<void> _start() async {
     _appLock = await Store.appLock();
     final saved = await Store.company();
+    if (saved != null && mounted) {
+      setState(() => _company = saved); // brand the loader with the saved company while we check in
+    }
     if (saved == null || await Store.token() == null) {
       setState(() => _mode = _Mode.lookup);
       return;
@@ -126,7 +130,7 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     final primary = c?.primary ?? Brand.navy;
 
     final Widget home = switch (_mode) {
-      _Mode.loading => const Scaffold(backgroundColor: Brand.navy, body: Center(child: CircularProgressIndicator(color: Brand.gold))),
+      _Mode.loading => Splash(company: _company),
       _Mode.lookup => LookupScreen(onSignedIn: _signedIn, notice: _notice),
       _Mode.disabled => MessageScreen(
           icon: Icons.block,
