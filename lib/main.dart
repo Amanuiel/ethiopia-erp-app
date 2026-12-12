@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'src/api.dart';
 import 'src/brand.dart';
 import 'src/models.dart';
+import 'src/screens/chooser_screen.dart';
 import 'src/screens/erp_screen.dart';
 import 'src/screens/lock_screen.dart';
 import 'src/screens/lookup_screen.dart';
@@ -16,7 +17,7 @@ void main() {
   runApp(const EthiopiaErpApp());
 }
 
-enum _Mode { loading, lookup, erp, disabled, blocked }
+enum _Mode { loading, lookup, chooser, erp, disabled, blocked }
 
 /// Decides what to show: sign-in, the company's ERP, or a notice from the administrator.
 class EthiopiaErpApp extends StatefulWidget {
@@ -28,6 +29,8 @@ class EthiopiaErpApp extends StatefulWidget {
 class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObserver {
   _Mode _mode = _Mode.loading;
   Company? _company;
+  bool _developer = false;
+  List<Company> _companies = [];
   String? _notice;
   bool _appLock = false;
   bool _locked = false;
@@ -49,14 +52,31 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
 
   Future<void> _start() async {
     _appLock = await Store.appLock();
-    final saved = await Store.company();
-    if (saved != null && mounted) {
-      setState(() => _company = saved); // brand the loader with the saved company while we check in
-    }
-    if (saved == null || await Store.token() == null) {
+    if (await Store.token() == null) {
       setState(() => _mode = _Mode.lookup);
       return;
     }
+
+    // Developer phone: pick up the saved ERP list and any company that was open last.
+    if (await Store.isDeveloper()) {
+      _developer = true;
+      _companies = await Store.companies();
+      final last = await Store.company();
+      setState(() {
+        _company = last;
+        _mode = last != null ? _Mode.erp : _Mode.chooser;
+        _locked = _appLock && last != null;
+      });
+      await _check();
+      return;
+    }
+
+    final saved = await Store.company();
+    if (saved == null) {
+      setState(() => _mode = _Mode.lookup);
+      return;
+    }
+    if (mounted) setState(() => _company = saved); // brand the loader with the saved company while we check in
     // Open the saved company right away; the server check below corrects it if an admin changed something.
     setState(() {
       _company = saved;
@@ -76,6 +96,15 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
         setState(() {
           _company = company;
           _mode = _Mode.erp;
+        });
+      case Developer(:final companies):
+        await Store.saveCompanies(companies);
+        setState(() {
+          _developer = true;
+          _companies = companies;
+          _notice = null;
+          // Don't yank the developer out of an ERP they're using; just refresh the list.
+          if (_mode != _Mode.erp) _mode = _Mode.chooser;
         });
       case SignedOut(:final message):
         await Store.clearSession();
@@ -105,17 +134,55 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     if (state == AppLifecycleState.resumed) {
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
       if (_appLock && _mode == _Mode.erp && away > const Duration(minutes: 1)) setState(() => _locked = true);
-      if (_company != null && DateTime.now().difference(_lastCheck) > const Duration(minutes: 5)) _check();
+      if ((_company != null || _developer) && DateTime.now().difference(_lastCheck) > const Duration(minutes: 5)) _check();
     }
   }
 
-  Future<void> _signedIn(String token, Company company) async {
-    await Store.saveSession(token, company);
+  Future<void> _onResolved(ResolveResult r) async {
+    switch (r) {
+      case CompanyResult(:final company):
+        await Store.saveSession(r.token, company);
+        setState(() {
+          _developer = false;
+          _companies = [];
+          _company = company;
+          _notice = null;
+          _mode = _Mode.erp;
+          _lastCheck = DateTime.now();
+        });
+      case DeveloperResult(:final companies):
+        await Store.saveDeveloper(r.token, companies);
+        setState(() {
+          _developer = true;
+          _companies = companies;
+          _company = null;
+          _notice = null;
+          _mode = _Mode.chooser;
+          _lastCheck = DateTime.now();
+        });
+    }
+  }
+
+  /// Developer opened one of the ERPs from the picker.
+  Future<void> _openCompany(Company company) async {
+    await Store.saveCompany(company); // brands the loader and reopens here next launch
     setState(() {
       _company = company;
-      _notice = null;
       _mode = _Mode.erp;
-      _lastCheck = DateTime.now();
+      _locked = false;
+    });
+  }
+
+  void _backToChooser() => setState(() => _mode = _Mode.chooser);
+
+  Future<void> _signOut() async {
+    await Store.clearSession();
+    setState(() {
+      _developer = false;
+      _companies = [];
+      _company = null;
+      _notice = null;
+      _mode = _Mode.lookup;
     });
   }
 
@@ -131,7 +198,8 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
 
     final Widget home = switch (_mode) {
       _Mode.loading => Splash(company: _company),
-      _Mode.lookup => LookupScreen(onSignedIn: _signedIn, notice: _notice),
+      _Mode.lookup => LookupScreen(onResult: _onResolved, notice: _notice),
+      _Mode.chooser => ChooserScreen(companies: _companies, onPick: _openCompany, onSignOut: _signOut),
       _Mode.disabled => MessageScreen(
           icon: Icons.block,
           title: 'Access turned off',
@@ -146,7 +214,12 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
           onAction: _check),
       _Mode.erp => _locked
           ? LockScreen(company: c!, onUnlocked: () => setState(() => _locked = false))
-          : ErpScreen(company: c!, appLock: _appLock, onAppLockChanged: _setAppLock),
+          : ErpScreen(
+              company: c!,
+              appLock: _appLock,
+              onAppLockChanged: _setAppLock,
+              developer: _developer,
+              onSwitch: _developer ? _backToChooser : null),
     };
 
     return MaterialApp(
