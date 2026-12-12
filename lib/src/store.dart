@@ -32,15 +32,46 @@ class Store {
 
   static Future<void> saveSession(String token, Company c) async {
     await _s.write(key: 'device_token', value: token);
+    await _s.delete(key: 'developer');
+    await _s.delete(key: 'companies');
     await saveCompany(c);
   }
 
   static Future<void> saveCompany(Company c) => _s.write(key: 'company', value: jsonEncode(c.toJson()));
 
+  // --- Developer session: no single company, a list of ERPs to pick from. ---
+
+  static Future<bool> isDeveloper() async => (await _s.read(key: 'developer')) == '1';
+
+  static Future<List<Company>> companies() async {
+    final raw = await _s.read(key: 'companies');
+    if (raw == null) return [];
+    try {
+      return (jsonDecode(raw) as List)
+          .whereType<Map<String, dynamic>>()
+          .map(Company.fromJson)
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  static Future<void> saveDeveloper(String token, List<Company> companies) async {
+    await _s.write(key: 'device_token', value: token);
+    await _s.write(key: 'developer', value: '1');
+    await _s.write(key: 'companies', value: jsonEncode(companies.map((c) => c.toJson()).toList()));
+  }
+
+  /// Keep the developer's ERP list fresh across launches (server is source of truth).
+  static Future<void> saveCompanies(List<Company> companies) =>
+      _s.write(key: 'companies', value: jsonEncode(companies.map((c) => c.toJson()).toList()));
+
   /// Forget the company (keeps the device id, so the server still knows this phone).
   static Future<void> clearSession() async {
     await _s.delete(key: 'device_token');
     await _s.delete(key: 'company');
+    await _s.delete(key: 'developer');
+    await _s.delete(key: 'companies');
   }
 
   static Future<bool> appLock() async => (await _s.read(key: 'app_lock')) == '1';

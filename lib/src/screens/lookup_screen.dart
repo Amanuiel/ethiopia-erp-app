@@ -6,8 +6,8 @@ import '../models.dart';
 
 /// First screen: the user types their work email or phone and we find their company's ERP.
 class LookupScreen extends StatefulWidget {
-  const LookupScreen({super.key, required this.onSignedIn, this.notice});
-  final void Function(String token, Company company) onSignedIn;
+  const LookupScreen({super.key, required this.onResult, this.notice});
+  final void Function(ResolveResult result) onResult;
   final String? notice;
 
   @override
@@ -33,9 +33,9 @@ class _LookupScreenState extends State<LookupScreen> {
       _lockedTo = null;
     });
     try {
-      final (token, company) = await Api.resolve(v);
+      final result = await Api.resolve(v);
       if (!mounted) return;
-      widget.onSignedIn(token, company);
+      widget.onResult(result);
     } on ApiException catch (e) {
       setState(() {
         _error = e.message;

@@ -16,10 +16,21 @@ const userAgentSuffix = 'EthiopiaERP/1.0';
 
 /// The company's ERP inside the app, under a bar with the company's own name, logo and colour.
 class ErpScreen extends StatefulWidget {
-  const ErpScreen({super.key, required this.company, required this.appLock, required this.onAppLockChanged});
+  const ErpScreen(
+      {super.key,
+      required this.company,
+      required this.appLock,
+      required this.onAppLockChanged,
+      this.developer = false,
+      this.onSwitch});
   final Company company;
   final bool appLock;
   final ValueChanged<bool> onAppLockChanged;
+
+  /// Developer session: browse anywhere (not just this company's domain) and
+  /// show a "Switch ERP" action that returns to the company picker.
+  final bool developer;
+  final VoidCallback? onSwitch;
 
   @override
   State<ErpScreen> createState() => _ErpScreenState();
@@ -55,7 +66,9 @@ class _ErpScreenState extends State<ErpScreen> {
 
   Future<NavigationActionPolicy> _route(Uri uri) async {
     if (['about', 'data', 'javascript', 'blob'].contains(uri.scheme)) return NavigationActionPolicy.ALLOW;
-    if ((uri.scheme == 'http' || uri.scheme == 'https') && c.owns(uri)) return NavigationActionPolicy.ALLOW;
+    final web = uri.scheme == 'http' || uri.scheme == 'https';
+    // Developers roam freely; staff stay inside their own company's ERP.
+    if (web && (widget.developer || c.owns(uri))) return NavigationActionPolicy.ALLOW;
     // Phone, email, WhatsApp, maps and other websites open outside the app.
     await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
     return NavigationActionPolicy.CANCEL;
@@ -120,8 +133,12 @@ class _ErpScreenState extends State<ErpScreen> {
               },
             ),
             const SizedBox(height: 4),
-            Text('This phone is linked to ${c.name}. To use another company, ask your system administrator.',
-                style: TextStyle(color: Colors.grey.shade700, height: 1.4)),
+            if (widget.developer)
+              Text('Developer mode — this phone is not locked. Use “Switch ERP” to open another company.',
+                  style: TextStyle(color: Colors.grey.shade700, height: 1.4))
+            else
+              Text('This phone is linked to ${c.name}. To use another company, ask your system administrator.',
+                  style: TextStyle(color: Colors.grey.shade700, height: 1.4)),
             const SizedBox(height: 12),
             Text('${Brand.appName} · Developed by Amanuel Tilahun',
                 style: TextStyle(color: Colors.grey.shade500, fontSize: 12)),
@@ -155,6 +172,8 @@ class _ErpScreenState extends State<ErpScreen> {
             Expanded(child: Text(c.name, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
           ]),
           actions: [
+            if (widget.onSwitch != null)
+              IconButton(tooltip: 'Switch ERP', icon: const Icon(Icons.swap_horiz), onPressed: widget.onSwitch),
             IconButton(
                 tooltip: 'Home',
                 icon: const Icon(Icons.home_outlined),

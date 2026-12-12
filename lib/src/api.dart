@@ -19,11 +19,34 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
+/// Outcome of a successful sign-in: a normal user gets one company; a developer
+/// (allowlisted on the server) gets the full list of ERPs to choose from.
+sealed class ResolveResult {
+  ResolveResult(this.token);
+  final String token;
+}
+
+class CompanyResult extends ResolveResult {
+  CompanyResult(super.token, this.company);
+  final Company company;
+}
+
+class DeveloperResult extends ResolveResult {
+  DeveloperResult(super.token, this.companies);
+  final List<Company> companies;
+}
+
 sealed class Status {}
 
 class Active extends Status {
   Active(this.company);
   final Company company;
+}
+
+/// This phone is a developer device: not locked, free to open any of these ERPs.
+class Developer extends Status {
+  Developer(this.companies);
+  final List<Company> companies;
 }
 
 class SignedOut extends Status {
@@ -64,7 +87,8 @@ class Api {
   }
 
   /// Finds the user's company by email or phone and links this phone to it.
-  static Future<(String token, Company company)> resolve(String identifier) async {
+  /// A developer account instead gets every ERP to choose from, with no lock.
+  static Future<ResolveResult> resolve(String identifier) async {
     final (platform, model) = await _device();
     final res = await http
         .post(Uri.parse('$apiBase/resolve'),
@@ -79,7 +103,11 @@ class Api {
         .timeout(const Duration(seconds: 20));
     final body = _json(res.body);
     if (res.statusCode == 200) {
-      return (body['device_token'] as String, Company.fromJson(body['company'] as Map<String, dynamic>));
+      final token = body['device_token'] as String;
+      if (body['mode'] == 'developer') {
+        return DeveloperResult(token, _companies(body['companies']));
+      }
+      return CompanyResult(token, Company.fromJson(body['company'] as Map<String, dynamic>));
     }
     if (res.statusCode == 429) {
       throw ApiException('rate_limited', 'Too many tries. Please wait a minute and try again.');
@@ -110,6 +138,8 @@ class Api {
       switch (body['state']) {
         case 'active':
           return Active(Company.fromJson(body['company'] as Map<String, dynamic>));
+        case 'developer':
+          return Developer(_companies(body['companies']));
         case 'disabled':
           return Disabled(msg);
         default:
@@ -119,6 +149,10 @@ class Api {
       return Offline();
     }
   }
+
+  static List<Company> _companies(dynamic raw) => raw is List
+      ? raw.whereType<Map<String, dynamic>>().map(Company.fromJson).toList()
+      : <Company>[];
 
   static Map<String, dynamic> _json(String s) {
     try {
