@@ -1,15 +1,18 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:http/http.dart' as http;
+import 'package:local_auth/local_auth.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.dart';
 import '../models.dart';
+import '../store.dart';
 import 'splash.dart';
 
 const userAgentSuffix = 'EthiopiaERP/1.0';
@@ -43,6 +46,11 @@ class _ErpScreenState extends State<ErpScreen> {
   String? _offline; // error text when the ERP page could not load
   bool _firstLoadDone = false; // show the company splash until the ERP first appears
 
+  // Fingerprint login: a saved ERP login for this company lets a fingerprint sign the user in.
+  bool _bioLogin = false; // a login is saved for this ERP host
+  bool _autoLoginTried = false; // only auto-fill once per screen, so a wrong saved login can't loop
+  Map<String, String>? _pendingCapture; // credentials just typed, kept until the login succeeds
+
   Company get c => widget.company;
 
   @override
@@ -52,6 +60,9 @@ class _ErpScreenState extends State<ErpScreen> {
       settings: PullToRefreshSettings(color: c.primary),
       onRefresh: () async => _web?.reload(),
     );
+    Store.hasErpLogin(c.erpHost).then((v) {
+      if (mounted) setState(() => _bioLogin = v);
+    });
   }
 
   @override
@@ -61,6 +72,137 @@ class _ErpScreenState extends State<ErpScreen> {
     if (old.company.erpUrl != c.erpUrl) {
       setState(() => _firstLoadDone = false); // brand the loader for the new company
       _web?.loadUrl(urlRequest: URLRequest(url: WebUri(c.loginUrl)));
+    }
+  }
+
+  bool _isLoginPage(WebUri? url) {
+    if (url == null) return false;
+    final loginPath = Uri.parse(c.loginUrl).path;
+    return url.path == loginPath || url.path.endsWith('/login');
+  }
+
+  // Watches the ERP login form and hands the typed email + password back to the app on submit.
+  static const _captureScript = '''
+(function(){
+  if (window.__erpCap) return; window.__erpCap = true;
+  document.addEventListener('submit', function(ev){
+    try {
+      var f = ev.target; if (!f || !f.querySelector) return;
+      var p = f.querySelector('input[type=password]'); if (!p || !p.value) return;
+      var e = f.querySelector('input[type=email]') || f.querySelector('input[name=email]') || f.querySelector('input[type=text]');
+      if (e && e.value && window.flutter_inappwebview) {
+        window.flutter_inappwebview.callHandler('erpLoginSubmit', e.value, p.value);
+      }
+    } catch (err) {}
+  }, true);
+})();
+''';
+
+  Future<void> _onPageReady(InAppWebViewController ctrl, WebUri? url) async {
+    await ctrl.evaluateJavascript(source: _captureScript);
+
+    if (_isLoginPage(url)) {
+      // On the login page with a saved login: offer a fingerprint sign-in (once per screen).
+      if (!_autoLoginTried && await Store.hasErpLogin(c.erpHost)) {
+        _autoLoginTried = true;
+        await _tryBiometricAutoLogin(ctrl);
+      }
+      return;
+    }
+
+    // Left the login page => the user is signed in. If they just typed a login, keep it in step
+    // (password may have changed) when already enabled, or offer to turn fingerprint login on.
+    final creds = _pendingCapture;
+    if (creds != null) {
+      _pendingCapture = null;
+      if (await Store.hasErpLogin(c.erpHost)) {
+        await Store.saveErpLogin(c.erpHost, creds['email']!, creds['password']!);
+      } else {
+        await _offerEnableBiometricLogin(creds);
+      }
+    }
+  }
+
+  Future<bool> _biometricsReady() async {
+    try {
+      final a = LocalAuthentication();
+      return await a.isDeviceSupported() && await a.canCheckBiometrics;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _tryBiometricAutoLogin(InAppWebViewController ctrl) async {
+    final creds = await Store.erpLogin(c.erpHost);
+    if (creds == null) return;
+    bool ok = false;
+    try {
+      ok = await LocalAuthentication().authenticate(
+        localizedReason: 'Sign in to ${c.name}',
+        persistAcrossBackgrounding: true,
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) return;
+    final js = '''
+(function(){
+  var forms = document.querySelectorAll('form'); var f = null;
+  for (var i=0;i<forms.length;i++){ if (forms[i].querySelector('input[type=password]')) { f = forms[i]; break; } }
+  if (!f) return;
+  var e = f.querySelector('input[type=email]') || f.querySelector('input[name=email]') || f.querySelector('input[type=text]');
+  var p = f.querySelector('input[type=password]');
+  if (!e || !p) return;
+  e.value = ${jsonEncode(creds['email'])}; p.value = ${jsonEncode(creds['password'])};
+  e.dispatchEvent(new Event('input', {bubbles:true})); p.dispatchEvent(new Event('input', {bubbles:true}));
+  if (f.requestSubmit) { f.requestSubmit(); } else { f.submit(); }
+})();
+''';
+    await ctrl.evaluateJavascript(source: js);
+  }
+
+  Future<void> _offerEnableBiometricLogin(Map<String, String> creds) async {
+    if (!await _biometricsReady()) return;
+    if (!mounted) return;
+    final enable = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Enable fingerprint login?'),
+        content: Text(
+            'Next time, sign in to ${c.name} with your fingerprint, face or screen lock instead of typing your password.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Not now')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: c.primary),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Enable'),
+          ),
+        ],
+      ),
+    );
+    if (enable == true) {
+      await Store.saveErpLogin(c.erpHost, creds['email']!, creds['password']!);
+      if (mounted) {
+        setState(() => _bioLogin = true);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Fingerprint login is on. You can turn it off in Settings.')),
+        );
+      }
+    }
+  }
+
+  Future<void> _setBiometricLogin(bool on) async {
+    if (on) {
+      if (await Store.hasErpLogin(c.erpHost)) {
+        if (mounted) setState(() => _bioLogin = true);
+      } else if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sign in to ${c.name} once — you\'ll then be asked to turn this on.')),
+        );
+      }
+    } else {
+      await Store.clearErpLogin(c.erpHost);
+      if (mounted) setState(() => _bioLogin = false);
     }
   }
 
@@ -130,6 +272,16 @@ class _ErpScreenState extends State<ErpScreen> {
               onChanged: (v) {
                 Navigator.pop(ctx);
                 widget.onAppLockChanged(v);
+              },
+            ),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Fingerprint login'),
+              subtitle: Text('Sign in to ${c.name} with your fingerprint, face or screen lock'),
+              value: _bioLogin,
+              onChanged: (v) {
+                Navigator.pop(ctx);
+                _setBiometricLogin(v);
               },
             ),
             const SizedBox(height: 4),
@@ -205,7 +357,24 @@ class _ErpScreenState extends State<ErpScreen> {
               thirdPartyCookiesEnabled: true,
               transparentBackground: false,
             ),
-            onWebViewCreated: (ctrl) => _web = ctrl,
+            onWebViewCreated: (ctrl) {
+              _web = ctrl;
+              // The login form reports the email + password the user typed, so the app can offer
+              // to remember them for fingerprint sign-in. Nothing is stored until the user agrees.
+              ctrl.addJavaScriptHandler(
+                handlerName: 'erpLoginSubmit',
+                callback: (args) {
+                  if (args.length >= 2 && args[0] is String && args[1] is String) {
+                    final email = (args[0] as String).trim();
+                    final password = args[1] as String;
+                    if (email.isNotEmpty && password.isNotEmpty) {
+                      _pendingCapture = {'email': email, 'password': password};
+                    }
+                  }
+                  return null;
+                },
+              );
+            },
             shouldOverrideUrlLoading: (ctrl, action) async {
               final url = action.request.url;
               return url == null ? NavigationActionPolicy.ALLOW : _route(url);
@@ -218,12 +387,13 @@ class _ErpScreenState extends State<ErpScreen> {
               return false;
             },
             onLoadStart: (_, _) => setState(() => _offline = null),
-            onLoadStop: (_, _) {
+            onLoadStop: (ctrl, url) async {
               _refresh.endRefreshing();
               setState(() {
                 _progress = 1;
                 _firstLoadDone = true;
               });
+              await _onPageReady(ctrl, url);
             },
             onProgressChanged: (_, p) {
               if (p == 100) _refresh.endRefreshing();
