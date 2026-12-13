@@ -150,6 +150,24 @@ class Api {
     }
   }
 
+  /// A short-lived signed URL for this user's notification-settings page, which
+  /// the app opens in a WebView. Null if the phone isn't linked to a user yet.
+  static Future<String?> notificationSettingsUrl() async {
+    final token = await Store.token();
+    if (token == null) return null;
+    try {
+      final res = await http.get(Uri.parse('$apiBase/notification-settings-url'), headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      }).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final url = _json(res.body)['url'];
+        return url is String ? url : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   static List<Company> _companies(dynamic raw) => raw is List
       ? raw.whereType<Map<String, dynamic>>().map(Company.fromJson).toList()
       : <Company>[];

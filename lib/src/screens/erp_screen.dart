@@ -10,10 +10,12 @@ import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api.dart';
 import '../brand.dart';
 import '../models.dart';
 import '../push.dart';
 import '../store.dart';
+import 'notification_settings_screen.dart';
 import 'splash.dart';
 
 const userAgentSuffix = 'EthiopiaERP/1.0';
@@ -276,6 +278,28 @@ class _ErpScreenState extends State<ErpScreen> {
     }
   }
 
+  /// Fetch the signed settings URL, then open the preferences page in its own WebView.
+  Future<void> _openNotificationSettings() async {
+    final messenger = ScaffoldMessenger.of(context);
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    final url = await Api.notificationSettingsUrl();
+    if (!mounted) return;
+    Navigator.of(context, rootNavigator: true).pop(); // close the spinner
+    if (url == null) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't open notification settings. Please check your connection and try again.")),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => NotificationSettingsScreen(url: url, company: c)),
+    );
+  }
+
   void _showInfo() {
     showModalBottomSheet<void>(
       context: context,
@@ -313,6 +337,17 @@ class _ErpScreenState extends State<ErpScreen> {
               onChanged: (v) {
                 Navigator.pop(ctx);
                 _setBiometricLogin(v);
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.notifications_none_rounded, color: c.primary),
+              title: const Text('Notifications'),
+              subtitle: const Text('Choose which alerts you get on this phone'),
+              trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openNotificationSettings();
               },
             ),
             const SizedBox(height: 4),
