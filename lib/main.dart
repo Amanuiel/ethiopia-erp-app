@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'src/api.dart';
 import 'src/brand.dart';
 import 'src/models.dart';
+import 'src/push.dart';
 import 'src/screens/chooser_screen.dart';
 import 'src/screens/erp_screen.dart';
 import 'src/screens/lock_screen.dart';
@@ -14,6 +17,7 @@ import 'src/store.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  PushService.init(); // sets up Firebase messaging if the build carries its config; no-op otherwise
   runApp(const EthiopiaErpApp());
 }
 
@@ -56,6 +60,9 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
       setState(() => _mode = _Mode.lookup);
       return;
     }
+
+    // Signed in already: make sure this phone's push token is registered.
+    unawaited(PushService.register());
 
     // Developer phone: pick up the saved ERP list and any company that was open last.
     if (await Store.isDeveloper()) {
@@ -108,6 +115,7 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
         });
       case SignedOut(:final message):
         await Store.clearSession();
+        unawaited(PushService.clear());
         setState(() {
           _company = null;
           _notice = message.isEmpty ? null : 'Your administrator changed your access. $message';
@@ -142,6 +150,7 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     switch (r) {
       case CompanyResult(:final company):
         await Store.saveSession(r.token, company);
+        unawaited(PushService.register());
         setState(() {
           _developer = false;
           _companies = [];
@@ -152,6 +161,7 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
         });
       case DeveloperResult(:final companies):
         await Store.saveDeveloper(r.token, companies);
+        unawaited(PushService.register());
         setState(() {
           _developer = true;
           _companies = companies;
@@ -177,6 +187,7 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
 
   Future<void> _signOut() async {
     await Store.clearSession();
+    unawaited(PushService.clear());
     setState(() {
       _developer = false;
       _companies = [];

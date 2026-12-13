@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "498462912705",
+    "project_id": "ethiopia-erp",
+    "storage_bucket": "ethiopia-erp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:498462912705:android:ce91d53d2189e298152440",
+        "android_client_info": {
+          "package_name": "com.ethiopiaerp.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCo-9X5OKDuyrbYZEvfPzcmGN8jnHbHEng"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

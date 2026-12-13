@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../brand.dart';
 import '../models.dart';
+import '../push.dart';
 import '../store.dart';
 import 'splash.dart';
 
@@ -63,6 +64,36 @@ class _ErpScreenState extends State<ErpScreen> {
     Store.hasErpLogin(c.erpHost).then((v) {
       if (mounted) setState(() => _bioLogin = v);
     });
+    PushService.pendingUrl.addListener(_onPush);
+  }
+
+  @override
+  void dispose() {
+    PushService.pendingUrl.removeListener(_onPush);
+    super.dispose();
+  }
+
+  /// A notification asked to open a page: load it here if it's part of this ERP.
+  /// Left pending (not consumed) until the WebView exists, so a tap at launch
+  /// still lands once the ERP has loaded.
+  void _onPush() {
+    final raw = PushService.pendingUrl.value;
+    if (raw == null || _web == null) return;
+    final target = _resolvePushUrl(raw);
+    if (target == null) return; // belongs to a different ERP; leave it for that one
+    PushService.pendingUrl.value = null;
+    _web!.loadUrl(urlRequest: URLRequest(url: WebUri.uri(target)));
+  }
+
+  Uri? _resolvePushUrl(String raw) {
+    Uri uri;
+    try {
+      uri = Uri.parse(raw.trim());
+    } catch (_) {
+      return null;
+    }
+    if (!uri.hasScheme) uri = Uri.parse(c.erpUrl).resolve(raw.trim()); // relative path -> this ERP's origin
+    return (widget.developer || c.owns(uri)) ? uri : null;
   }
 
   @override
@@ -393,6 +424,7 @@ class _ErpScreenState extends State<ErpScreen> {
                 _progress = 1;
                 _firstLoadDone = true;
               });
+              _onPush(); // apply a notification tap that arrived before the ERP was ready
               await _onPageReady(ctrl, url);
             },
             onProgressChanged: (_, p) {
