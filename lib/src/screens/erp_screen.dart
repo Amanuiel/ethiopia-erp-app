@@ -54,6 +54,8 @@ class _ErpScreenState extends State<ErpScreen> {
   bool _autoLoginTried = false; // only auto-fill once per screen, so a wrong saved login can't loop
   Map<String, String>? _pendingCapture; // credentials just typed, kept until the login succeeds
 
+  List<ShellMenuItem> _menu = []; // settings-sheet items the server defines (last known)
+
   Company get c => widget.company;
 
   @override
@@ -65,6 +67,9 @@ class _ErpScreenState extends State<ErpScreen> {
     );
     Store.hasErpLogin(c.erpHost).then((v) {
       if (mounted) setState(() => _bioLogin = v);
+    });
+    Store.shellMenu().then((m) {
+      if (mounted && m.isNotEmpty) setState(() => _menu = m);
     });
     PushService.pendingUrl.addListener(_onPush);
   }
@@ -278,25 +283,61 @@ class _ErpScreenState extends State<ErpScreen> {
     }
   }
 
-  /// Fetch the signed settings URL, then open the preferences page in its own WebView.
-  Future<void> _openNotificationSettings() async {
+  /// The server-defined settings items, or a built-in default so the sheet still
+  /// works before the first /status (or against an older server).
+  List<ShellMenuItem> _menuItems() {
+    if (_menu.isNotEmpty) return _menu;
+    return [
+      ShellMenuItem(
+        key: 'notifications',
+        title: 'Notifications',
+        subtitle: 'Choose which alerts you get on this phone',
+        icon: 'notifications',
+        link: 'notifications',
+      ),
+    ];
+  }
+
+  IconData _iconFor(String name) {
+    switch (name) {
+      case 'notifications':
+        return Icons.notifications_none_rounded;
+      case 'help':
+        return Icons.help_outline_rounded;
+      case 'info':
+        return Icons.info_outline_rounded;
+      case 'person':
+        return Icons.person_outline_rounded;
+      case 'document':
+        return Icons.description_outlined;
+      default:
+        return Icons.open_in_new_rounded;
+    }
+  }
+
+  /// Open a shell item: a fixed [url], or a server page resolved via /app-link.
+  Future<void> _openShellItem(ShellMenuItem item) async {
     final messenger = ScaffoldMessenger.of(context);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-    final url = await Api.notificationSettingsUrl();
+    String? url = item.url;
+    if (url == null && item.link != null) {
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const Center(child: CircularProgressIndicator()),
+      );
+      url = await Api.appLink(item.link!);
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop(); // close the spinner
+    }
     if (!mounted) return;
-    Navigator.of(context, rootNavigator: true).pop(); // close the spinner
     if (url == null) {
       messenger.showSnackBar(
-        const SnackBar(content: Text("Couldn't open notification settings. Please check your connection and try again.")),
+        SnackBar(content: Text("Couldn't open ${item.title}. Please check your connection and try again.")),
       );
       return;
     }
     Navigator.of(context).push(
-      MaterialPageRoute(builder: (_) => NotificationSettingsScreen(url: url, company: c)),
+      MaterialPageRoute(builder: (_) => WebPageScreen(url: url!, title: item.title, company: c)),
     );
   }
 
@@ -339,17 +380,18 @@ class _ErpScreenState extends State<ErpScreen> {
                 _setBiometricLogin(v);
               },
             ),
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(Icons.notifications_none_rounded, color: c.primary),
-              title: const Text('Notifications'),
-              subtitle: const Text('Choose which alerts you get on this phone'),
-              trailing: const Icon(Icons.chevron_right, color: Colors.grey),
-              onTap: () {
-                Navigator.pop(ctx);
-                _openNotificationSettings();
-              },
-            ),
+            for (final item in _menuItems())
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(_iconFor(item.icon), color: c.primary),
+                title: Text(item.title),
+                subtitle: item.subtitle == null ? null : Text(item.subtitle!),
+                trailing: const Icon(Icons.chevron_right, color: Colors.grey),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _openShellItem(item);
+                },
+              ),
             const SizedBox(height: 4),
             if (widget.developer)
               Text('Developer mode — this phone is not locked. Use “Switch ERP” to open another company.',
