@@ -76,4 +76,30 @@ class Store {
 
   static Future<bool> appLock() async => (await _s.read(key: 'app_lock')) == '1';
   static Future<void> setAppLock(bool on) => _s.write(key: 'app_lock', value: on ? '1' : '0');
+
+  // --- Fingerprint ERP login: the user's ERP email + password, kept per ERP host in the
+  // phone's secure storage (Keychain / Keystore) so a fingerprint can sign them in. ---
+
+  static String _loginKey(String host) => 'erp_login:$host';
+
+  static Future<void> saveErpLogin(String host, String email, String password) =>
+      _s.write(key: _loginKey(host), value: jsonEncode({'email': email, 'password': password}));
+
+  static Future<Map<String, String>?> erpLogin(String host) async {
+    final raw = await _s.read(key: _loginKey(host));
+    if (raw == null) return null;
+    try {
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final email = m['email'] as String?;
+      final password = m['password'] as String?;
+      if (email == null || password == null) return null;
+      return {'email': email, 'password': password};
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<bool> hasErpLogin(String host) async => (await _s.read(key: _loginKey(host))) != null;
+
+  static Future<void> clearErpLogin(String host) => _s.delete(key: _loginKey(host));
 }
