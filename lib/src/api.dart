@@ -163,11 +163,11 @@ class Api {
 
   /// A short-lived signed URL for this user's notification-settings page, which
   /// the app opens in a WebView. Null if the phone isn't linked to a user yet.
-  static Future<String?> notificationSettingsUrl() async {
+  static Future<String?> notificationSettingsUrl({int? companyId}) async {
     final token = await Store.token();
     if (token == null) return null;
     try {
-      final res = await http.get(Uri.parse('$apiBase/notification-settings-url'), headers: {
+      final res = await http.get(_withCompany('$apiBase/notification-settings-url', companyId), headers: {
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
       }).timeout(const Duration(seconds: 15));
@@ -181,11 +181,11 @@ class Api {
 
   /// Resolve a server-defined shell link (e.g. "notifications") to a short-lived
   /// signed URL the app opens in a WebView. Null if unavailable.
-  static Future<String?> appLink(String target) async {
+  static Future<String?> appLink(String target, {int? companyId}) async {
     final token = await Store.token();
     if (token == null) return null;
     try {
-      final res = await http.get(Uri.parse('$apiBase/app-link/$target'), headers: {
+      final res = await http.get(_withCompany('$apiBase/app-link/$target', companyId), headers: {
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
       }).timeout(const Duration(seconds: 15));
@@ -226,6 +226,12 @@ class Api {
       return false;
     }
   }
+
+  /// Add `?company=<id>` when the caller knows which ERP is open (developer mode).
+  /// The server ignores it for locked users and uses their one bound company.
+  static Uri _withCompany(String url, int? companyId) => companyId == null
+      ? Uri.parse(url)
+      : Uri.parse(url).replace(queryParameters: {'company': '$companyId'});
 
   static List<Company> _companies(dynamic raw) => raw is List
       ? raw.whereType<Map<String, dynamic>>().map(Company.fromJson).toList()
