@@ -36,15 +36,13 @@ class AgentService {
     _running = true;
 
     if (cfg.collects('location')) {
+      // Foreground-only: no location foreground service, so updates run while the
+      // app is in use and pause when it's backgrounded. Background tracking returns
+      // once the Play background-location declaration is approved.
       final settings = AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 20,
         intervalDuration: Duration(seconds: cfg.locationInterval),
-        foregroundNotificationConfig: const ForegroundNotificationConfig(
-          notificationTitle: 'Location sharing active',
-          notificationText: 'Your work location is shared with your employer while you use the app.',
-          enableWakeLock: true,
-        ),
       );
       _posSub = Geolocator.getPositionStream(locationSettings: settings).listen(_onPosition, onError: (_) {});
     }
@@ -63,7 +61,7 @@ class AgentService {
     _buffer.clear();
   }
 
-  /// Ask for location permission, escalating to "always" for background use.
+  /// Ask for while-in-use location permission (foreground-only for now).
   Future<bool> requestPermission() async {
     if (!Platform.isAndroid) return false;
     var p = await Geolocator.checkPermission();
@@ -73,10 +71,6 @@ class AgentService {
     if (p == LocationPermission.deniedForever) {
       await Geolocator.openAppSettings();
       p = await Geolocator.checkPermission();
-    }
-    // Escalate to "Allow all the time" (background) when the OS allows a second prompt.
-    if (p == LocationPermission.whileInUse) {
-      p = await Geolocator.requestPermission();
     }
     return p == LocationPermission.always || p == LocationPermission.whileInUse;
   }
