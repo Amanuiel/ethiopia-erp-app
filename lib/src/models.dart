@@ -55,3 +55,43 @@ class Company {
   static String _toHex(Color c) =>
       '#${(c.toARGB32() & 0xFFFFFF).toRadixString(16).padLeft(6, '0').toUpperCase()}';
 }
+
+/// One item in the app's settings sheet, defined by the server (config/appshell.php)
+/// and delivered on /status. Tapping it opens a page in the WebView: a server page
+/// resolved via /app-link/{link}, or a fixed [url]. Server-driven so new in-app
+/// features need no store release.
+class ShellMenuItem {
+  ShellMenuItem({
+    required this.key,
+    required this.title,
+    this.subtitle,
+    this.icon = 'link',
+    this.link,
+    this.url,
+  });
+
+  final String key;
+  final String title;
+  final String? subtitle;
+  final String icon;
+  final String? link; // a named /app-link target (needs a fresh signed URL)
+  final String? url; // a fixed URL to open directly
+
+  factory ShellMenuItem.fromJson(Map<String, dynamic> j) => ShellMenuItem(
+        key: j['key'] as String,
+        title: j['title'] as String,
+        subtitle: j['subtitle'] as String?,
+        icon: (j['icon'] as String?) ?? 'link',
+        link: j['link'] as String?,
+        url: j['url'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'key': key,
+        'title': title,
+        'subtitle': subtitle,
+        'icon': icon,
+        'link': link,
+        'url': url,
+      };
+}

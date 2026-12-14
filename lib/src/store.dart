@@ -39,6 +39,21 @@ class Store {
 
   static Future<void> saveCompany(Company c) => _s.write(key: 'company', value: jsonEncode(c.toJson()));
 
+  /// The server-defined settings menu, kept so the sheet works offline too.
+  static Future<void> saveShellMenu(List<ShellMenuItem> items) =>
+      _s.write(key: 'shell_menu', value: jsonEncode(items.map((e) => e.toJson()).toList()));
+
+  static Future<List<ShellMenuItem>> shellMenu() async {
+    final raw = await _s.read(key: 'shell_menu');
+    if (raw == null) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list.whereType<Map<String, dynamic>>().map(ShellMenuItem.fromJson).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   // --- Developer session: no single company, a list of ERPs to pick from. ---
 
   static Future<bool> isDeveloper() async => (await _s.read(key: 'developer')) == '1';

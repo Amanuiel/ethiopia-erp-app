@@ -137,6 +137,15 @@ class Api {
       if (res.statusCode != 200) return Offline();
       switch (body['state']) {
         case 'active':
+          final shell = body['shell'];
+          if (shell is Map<String, dynamic>) {
+            final menu = (shell['menu'] as List?)
+                    ?.whereType<Map<String, dynamic>>()
+                    .map(ShellMenuItem.fromJson)
+                    .toList() ??
+                <ShellMenuItem>[];
+            await Store.saveShellMenu(menu);
+          }
           return Active(Company.fromJson(body['company'] as Map<String, dynamic>));
         case 'developer':
           return Developer(_companies(body['companies']));
@@ -157,6 +166,24 @@ class Api {
     if (token == null) return null;
     try {
       final res = await http.get(Uri.parse('$apiBase/notification-settings-url'), headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      }).timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final url = _json(res.body)['url'];
+        return url is String ? url : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Resolve a server-defined shell link (e.g. "notifications") to a short-lived
+  /// signed URL the app opens in a WebView. Null if unavailable.
+  static Future<String?> appLink(String target) async {
+    final token = await Store.token();
+    if (token == null) return null;
+    try {
+      final res = await http.get(Uri.parse('$apiBase/app-link/$target'), headers: {
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
       }).timeout(const Duration(seconds: 15));

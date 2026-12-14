@@ -3,13 +3,14 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import '../models.dart';
 
-/// Opens the user's notification-preferences page (served by the central
-/// server at a short-lived signed URL) in its own WebView, so it stays apart
-/// from the ERP WebView and its domain rules. The page saves itself.
-class NotificationSettingsScreen extends StatelessWidget {
-  const NotificationSettingsScreen({super.key, required this.url, required this.company});
+/// Opens a server page (e.g. notification preferences) in its own WebView, apart
+/// from the ERP WebView and its domain rules. Used for every config-driven shell
+/// item, so new in-app pages need no app release — only a server menu entry.
+class WebPageScreen extends StatelessWidget {
+  const WebPageScreen({super.key, required this.url, required this.title, required this.company});
 
   final String url;
+  final String title;
   final Company company;
 
   @override
@@ -18,7 +19,7 @@ class NotificationSettingsScreen extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: company.primary,
         foregroundColor: Colors.white,
-        title: const Text('Notifications'),
+        title: Text(title),
       ),
       body: InAppWebView(
         initialUrlRequest: URLRequest(url: WebUri(url)),
