@@ -54,6 +54,12 @@ class Store {
     }
   }
 
+  /// Whether the agent accepted the tracking consent on this phone.
+  static Future<bool> agentConsented() async => (await _s.read(key: 'agent_consent')) == '1';
+
+  static Future<void> setAgentConsented(bool v) =>
+      v ? _s.write(key: 'agent_consent', value: '1') : _s.delete(key: 'agent_consent');
+
   // --- Developer session: no single company, a list of ERPs to pick from. ---
 
   static Future<bool> isDeveloper() async => (await _s.read(key: 'developer')) == '1';

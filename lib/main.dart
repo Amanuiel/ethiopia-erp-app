@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'src/agent/agent_service.dart';
 import 'src/api.dart';
 import 'src/brand.dart';
 import 'src/models.dart';
 import 'src/push.dart';
+import 'src/screens/agent_consent_screen.dart';
 import 'src/screens/chooser_screen.dart';
 import 'src/screens/erp_screen.dart';
 import 'src/screens/lock_screen.dart';
@@ -21,7 +23,7 @@ void main() {
   runApp(const EthiopiaErpApp());
 }
 
-enum _Mode { loading, lookup, chooser, erp, disabled, blocked }
+enum _Mode { loading, lookup, chooser, erp, disabled, blocked, agentConsent }
 
 /// Decides what to show: sign-in, the company's ERP, or a notice from the administrator.
 class EthiopiaErpApp extends StatefulWidget {
@@ -33,6 +35,7 @@ class EthiopiaErpApp extends StatefulWidget {
 class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObserver {
   _Mode _mode = _Mode.loading;
   Company? _company;
+  AgentConfig? _agent; // field-agent tracking config for this company (if enrolled)
   bool _developer = false;
   List<Company> _companies = [];
   String? _notice;
@@ -98,12 +101,21 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     final s = await Api.status();
     if (!mounted) return;
     switch (s) {
-      case Active(:final company):
+      case Active(:final company, :final agent):
         await Store.saveCompany(company);
+        _agent = agent;
+        final tracking = agent?.tracking ?? false;
+        final needConsent = tracking && !await Store.agentConsented();
+        if (!mounted) return;
         setState(() {
           _company = company;
-          _mode = _Mode.erp;
+          _mode = needConsent ? _Mode.agentConsent : _Mode.erp;
         });
+        if (tracking && !needConsent) {
+          unawaited(AgentService.instance.start(agent!));
+        } else if (!tracking) {
+          unawaited(AgentService.instance.stop());
+        }
       case Developer(:final companies):
         await Store.saveCompanies(companies);
         setState(() {
@@ -202,6 +214,12 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     setState(() => _appLock = on);
   }
 
+  void _onAgentConsented() {
+    final a = _agent;
+    if (a != null) unawaited(AgentService.instance.start(a));
+    setState(() => _mode = _Mode.erp);
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = _company;
@@ -209,6 +227,10 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
 
     final Widget home = switch (_mode) {
       _Mode.loading => Splash(company: _company),
+      _Mode.agentConsent => AgentConsentScreen(
+          company: c!,
+          config: _agent ?? AgentConfig.off(),
+          onAccepted: _onAgentConsented),
       _Mode.lookup => LookupScreen(onResult: _onResolved, notice: _notice),
       _Mode.chooser => ChooserScreen(companies: _companies, onPick: _openCompany, onSignOut: _signOut),
       _Mode.disabled => MessageScreen(
