@@ -95,3 +95,29 @@ class ShellMenuItem {
         'url': url,
       };
 }
+
+/// Whether this phone should run the Play-safe agent collectors, from /status.
+/// Off unless the agent's company is enrolled, so the shared app never tracks
+/// other clients' users.
+class AgentConfig {
+  AgentConfig({required this.tracking, this.collect = const [], this.locationInterval = 120, this.pingInterval = 300});
+
+  final bool tracking;
+  final List<String> collect; // e.g. ['location','device','presence']
+  final int locationInterval; // seconds
+  final int pingInterval; // seconds
+
+  bool collects(String key) => collect.contains(key);
+
+  static AgentConfig off() => AgentConfig(tracking: false);
+
+  factory AgentConfig.fromJson(Map<String, dynamic>? j) {
+    if (j == null) return AgentConfig.off();
+    return AgentConfig(
+      tracking: j['tracking'] == true,
+      collect: (j['collect'] as List?)?.whereType<String>().toList() ?? const [],
+      locationInterval: (j['location_interval'] as num?)?.toInt() ?? 120,
+      pingInterval: (j['ping_interval'] as num?)?.toInt() ?? 300,
+    );
+  }
+}

@@ -39,8 +39,9 @@ class DeveloperResult extends ResolveResult {
 sealed class Status {}
 
 class Active extends Status {
-  Active(this.company);
+  Active(this.company, {this.agent});
   final Company company;
+  final AgentConfig? agent;
 }
 
 /// This phone is a developer device: not locked, free to open any of these ERPs.
@@ -146,7 +147,8 @@ class Api {
                 <ShellMenuItem>[];
             await Store.saveShellMenu(menu);
           }
-          return Active(Company.fromJson(body['company'] as Map<String, dynamic>));
+          final agent = body['agent'] is Map<String, dynamic> ? AgentConfig.fromJson(body['agent'] as Map<String, dynamic>) : null;
+          return Active(Company.fromJson(body['company'] as Map<String, dynamic>), agent: agent);
         case 'developer':
           return Developer(_companies(body['companies']));
         case 'disabled':
@@ -193,6 +195,36 @@ class Api {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// Record the agent's consent on the server (unlocks ingestion). Returns true on success.
+  static Future<bool> agentConsent(List<String> permissions) =>
+      _agentPost('consent', {'permissions': permissions, 'accepted_at': DateTime.now().toUtc().toIso8601String()});
+
+  /// Upload a batch of location fixes. Returns true if accepted.
+  static Future<bool> agentLocations(List<Map<String, dynamic>> items) => _agentPost('locations', {'items': items});
+
+  /// Upload a presence/device heartbeat.
+  static Future<bool> agentPing(Map<String, dynamic> ping) => _agentPost('ping', {'items': [ping]});
+
+  static Future<bool> _agentPost(String path, Map<String, dynamic> body) async {
+    final token = await Store.token();
+    if (token == null) return false;
+    try {
+      final res = await http.post(
+        Uri.parse('$apiBase/agent/$path'),
+        headers: {
+          'Accept': 'application/json',
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $token',
+          'X-App-Version': await appVersion(),
+        },
+        body: jsonEncode(body),
+      ).timeout(const Duration(seconds: 20));
+      return res.statusCode >= 200 && res.statusCode < 300;
+    } catch (_) {
+      return false;
+    }
   }
 
   static List<Company> _companies(dynamic raw) => raw is List

@@ -59,6 +59,10 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Shares your work location with your employer while you use the app (for enrolled field agents).</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Shares your work location with your employer while you use the app (for enrolled field agents).</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
