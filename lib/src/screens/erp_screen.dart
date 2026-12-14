@@ -325,7 +325,10 @@ class _ErpScreenState extends State<ErpScreen> {
         barrierDismissible: false,
         builder: (_) => const Center(child: CircularProgressIndicator()),
       );
-      url = await Api.appLink(item.link!);
+      // In developer mode the phone isn't locked to a company, so tell the server
+      // which ERP is open — otherwise a user-bound page (e.g. notifications) would
+      // fall back to an arbitrary company. Locked users ignore this.
+      url = await Api.appLink(item.link!, companyId: widget.developer ? c.id : null);
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop(); // close the spinner
     }
