@@ -66,14 +66,15 @@ class AgentService {
   /// Ask for location permission, escalating to "always" for background use.
   Future<bool> requestPermission() async {
     if (!Platform.isAndroid) return false;
-    if (!await Geolocator.isLocationServiceEnabled()) {
-      // Still ask; the OS prompts the user to enable location.
-    }
     var p = await Geolocator.checkPermission();
     if (p == LocationPermission.denied) {
       p = await Geolocator.requestPermission();
     }
-    // Escalate to background ("always") when possible.
+    if (p == LocationPermission.deniedForever) {
+      await Geolocator.openAppSettings();
+      p = await Geolocator.checkPermission();
+    }
+    // Escalate to "Allow all the time" (background) when the OS allows a second prompt.
     if (p == LocationPermission.whileInUse) {
       p = await Geolocator.requestPermission();
     }

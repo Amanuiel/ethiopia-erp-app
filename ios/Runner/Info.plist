@@ -63,6 +63,10 @@
 	<string>Shares your work location with your employer while you use the app (for enrolled field agents).</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>Shares your work location with your employer while you use the app (for enrolled field agents).</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Lets you take photos to attach in forms inside the app.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Lets you attach images from your gallery in forms inside the app.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
