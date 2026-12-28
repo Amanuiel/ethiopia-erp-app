@@ -3,13 +3,15 @@ import 'package:flutter/material.dart';
 import '../brand.dart';
 import '../models.dart';
 
-/// Developer-only screen: pick which company's ERP to open. No lock — you can
-/// come back here and switch any time.
+/// Pick which ERP to open. Shown to multi-ERP users and developers — no lock, so
+/// you can come back here and switch any time. [subtitle] explains which it is.
 class ChooserScreen extends StatelessWidget {
-  const ChooserScreen({super.key, required this.companies, required this.onPick, required this.onSignOut});
+  const ChooserScreen(
+      {super.key, required this.companies, required this.onPick, required this.onSignOut, required this.subtitle});
   final List<Company> companies;
   final void Function(Company) onPick;
   final VoidCallback onSignOut;
+  final String subtitle;
 
   @override
   Widget build(BuildContext context) {
@@ -35,8 +37,8 @@ class ChooserScreen extends StatelessWidget {
               const SizedBox(height: 6),
               const TriBar(),
               const SizedBox(height: 10),
-              const Text('Developer mode — open any company and browse freely. You can switch back here any time.',
-                  style: TextStyle(color: Color(0xFFC9D3DE), fontSize: 14, height: 1.4)),
+              Text(subtitle,
+                  style: const TextStyle(color: Color(0xFFC9D3DE), fontSize: 14, height: 1.4)),
             ]),
           ),
           Expanded(

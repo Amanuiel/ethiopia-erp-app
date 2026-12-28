@@ -33,6 +33,7 @@ class Store {
   static Future<void> saveSession(String token, Company c) async {
     await _s.write(key: 'device_token', value: token);
     await _s.delete(key: 'developer');
+    await _s.delete(key: 'roam');
     await _s.delete(key: 'companies');
     await saveCompany(c);
   }
@@ -64,6 +65,9 @@ class Store {
 
   static Future<bool> isDeveloper() async => (await _s.read(key: 'developer')) == '1';
 
+  /// A multi-ERP (non-developer) user: a scoped picker, each ERP site-locked.
+  static Future<bool> isRoam() async => (await _s.read(key: 'roam')) == '1';
+
   static Future<List<Company>> companies() async {
     final raw = await _s.read(key: 'companies');
     if (raw == null) return [];
@@ -80,6 +84,15 @@ class Store {
   static Future<void> saveDeveloper(String token, List<Company> companies) async {
     await _s.write(key: 'device_token', value: token);
     await _s.write(key: 'developer', value: '1');
+    await _s.delete(key: 'roam');
+    await _s.write(key: 'companies', value: jsonEncode(companies.map((c) => c.toJson()).toList()));
+  }
+
+  /// Multi-ERP user session: a scoped list of ERPs to pick from, each site-locked.
+  static Future<void> saveRoam(String token, List<Company> companies) async {
+    await _s.write(key: 'device_token', value: token);
+    await _s.write(key: 'roam', value: '1');
+    await _s.delete(key: 'developer');
     await _s.write(key: 'companies', value: jsonEncode(companies.map((c) => c.toJson()).toList()));
   }
 
@@ -87,11 +100,28 @@ class Store {
   static Future<void> saveCompanies(List<Company> companies) =>
       _s.write(key: 'companies', value: jsonEncode(companies.map((c) => c.toJson()).toList()));
 
+  /// The server upgraded this phone to multi-ERP (its person was granted another ERP):
+  /// remember that + the ERP list, keeping the existing token and last-open company.
+  static Future<void> promoteToRoam(List<Company> companies) async {
+    await _s.write(key: 'roam', value: '1');
+    await _s.delete(key: 'developer');
+    await saveCompanies(companies);
+  }
+
+  /// The server folded this phone back to a single ERP: drop any switch session.
+  static Future<void> demoteToSingle(Company c) async {
+    await _s.delete(key: 'developer');
+    await _s.delete(key: 'roam');
+    await _s.delete(key: 'companies');
+    await saveCompany(c);
+  }
+
   /// Forget the company (keeps the device id, so the server still knows this phone).
   static Future<void> clearSession() async {
     await _s.delete(key: 'device_token');
     await _s.delete(key: 'company');
     await _s.delete(key: 'developer');
+    await _s.delete(key: 'roam');
     await _s.delete(key: 'companies');
   }
 

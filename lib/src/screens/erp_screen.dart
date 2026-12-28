@@ -27,15 +27,21 @@ class ErpScreen extends StatefulWidget {
       required this.company,
       required this.appLock,
       required this.onAppLockChanged,
-      this.developer = false,
+      this.canSwitch = false,
+      this.roamAnyHost = false,
       this.onSwitch});
   final Company company;
   final bool appLock;
   final ValueChanged<bool> onAppLockChanged;
 
-  /// Developer session: browse anywhere (not just this company's domain) and
-  /// show a "Switch ERP" action that returns to the company picker.
-  final bool developer;
+  /// This session can switch between several ERPs: show a "Switch ERP" action
+  /// that returns to the picker, and tell the server which ERP is open (?company=).
+  /// True for both multi-ERP users and developers.
+  final bool canSwitch;
+
+  /// Developer only: let the WebView navigate to any host, not just this ERP's
+  /// domain. Multi-ERP users stay locked to the open ERP's site (false).
+  final bool roamAnyHost;
   final VoidCallback? onSwitch;
 
   @override
@@ -100,7 +106,7 @@ class _ErpScreenState extends State<ErpScreen> {
       return null;
     }
     if (!uri.hasScheme) uri = Uri.parse(c.erpUrl).resolve(raw.trim()); // relative path -> this ERP's origin
-    return (widget.developer || c.owns(uri)) ? uri : null;
+    return (widget.roamAnyHost || c.owns(uri)) ? uri : null;
   }
 
   @override
@@ -248,7 +254,7 @@ class _ErpScreenState extends State<ErpScreen> {
     if (['about', 'data', 'javascript', 'blob'].contains(uri.scheme)) return NavigationActionPolicy.ALLOW;
     final web = uri.scheme == 'http' || uri.scheme == 'https';
     // Developers roam freely; staff stay inside their own company's ERP.
-    if (web && (widget.developer || c.owns(uri))) return NavigationActionPolicy.ALLOW;
+    if (web && (widget.roamAnyHost || c.owns(uri))) return NavigationActionPolicy.ALLOW;
     // Phone, email, WhatsApp, maps and other websites open outside the app.
     await launchUrl(uri, mode: LaunchMode.externalApplication).catchError((_) => false);
     return NavigationActionPolicy.CANCEL;
@@ -325,10 +331,11 @@ class _ErpScreenState extends State<ErpScreen> {
         barrierDismissible: false,
         builder: (_) => const Center(child: CircularProgressIndicator()),
       );
-      // In developer mode the phone isn't locked to a company, so tell the server
-      // which ERP is open — otherwise a user-bound page (e.g. notifications) would
-      // fall back to an arbitrary company. Locked users ignore this.
-      url = await Api.appLink(item.link!, companyId: widget.developer ? c.id : null);
+      // When this phone can switch ERPs (multi-ERP user or developer) it isn't locked
+      // to one company, so tell the server which ERP is open — otherwise a user-bound
+      // page (e.g. notifications) would fall back to an arbitrary company. Locked users
+      // ignore this.
+      url = await Api.appLink(item.link!, companyId: widget.canSwitch ? c.id : null);
       if (!mounted) return;
       Navigator.of(context, rootNavigator: true).pop(); // close the spinner
     }
@@ -396,8 +403,11 @@ class _ErpScreenState extends State<ErpScreen> {
                 },
               ),
             const SizedBox(height: 4),
-            if (widget.developer)
+            if (widget.roamAnyHost)
               Text('Developer mode — this phone is not locked. Use “Switch ERP” to open another company.',
+                  style: TextStyle(color: Colors.grey.shade700, height: 1.4))
+            else if (widget.canSwitch)
+              Text('You have access to more than one ERP. Use “Switch ERP” to move between them.',
                   style: TextStyle(color: Colors.grey.shade700, height: 1.4))
             else
               Text('This phone is linked to ${c.name}. To use another company, ask your system administrator.',
