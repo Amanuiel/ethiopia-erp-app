@@ -36,6 +36,13 @@ class DeveloperResult extends ResolveResult {
   final List<Company> companies;
 }
 
+/// A normal user who has been granted more than one ERP: they get a picker of
+/// just their ERPs and can switch, but each ERP stays locked to its own site.
+class RoamResult extends ResolveResult {
+  RoamResult(super.token, this.companies);
+  final List<Company> companies;
+}
+
 sealed class Status {}
 
 class Active extends Status {
@@ -47,6 +54,13 @@ class Active extends Status {
 /// This phone is a developer device: not locked, free to open any of these ERPs.
 class Developer extends Status {
   Developer(this.companies);
+  final List<Company> companies;
+}
+
+/// This phone belongs to a multi-ERP user: a scoped picker of their ERPs, with
+/// switching, but each ERP's WebView stays on its own site.
+class Roam extends Status {
+  Roam(this.companies);
   final List<Company> companies;
 }
 
@@ -108,6 +122,9 @@ class Api {
       if (body['mode'] == 'developer') {
         return DeveloperResult(token, _companies(body['companies']));
       }
+      if (body['mode'] == 'multi') {
+        return RoamResult(token, _companies(body['companies']));
+      }
       return CompanyResult(token, Company.fromJson(body['company'] as Map<String, dynamic>));
     }
     if (res.statusCode == 429) {
@@ -151,6 +168,8 @@ class Api {
           return Active(Company.fromJson(body['company'] as Map<String, dynamic>), agent: agent);
         case 'developer':
           return Developer(_companies(body['companies']));
+        case 'multi':
+          return Roam(_companies(body['companies']));
         case 'disabled':
           return Disabled(msg);
         default:

@@ -36,7 +36,8 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
   _Mode _mode = _Mode.loading;
   Company? _company;
   AgentConfig? _agent; // field-agent tracking config for this company (if enrolled)
-  bool _developer = false;
+  bool _canSwitch = false; // multi-ERP user or developer: show the picker + "Switch ERP"
+  bool _roamAnyHost = false; // developer only: WebView may leave this ERP's site
   List<Company> _companies = [];
   String? _notice;
   bool _appLock = false;
@@ -67,9 +68,12 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     // Signed in already: make sure this phone's push token is registered.
     unawaited(PushService.register());
 
-    // Developer phone: pick up the saved ERP list and any company that was open last.
-    if (await Store.isDeveloper()) {
-      _developer = true;
+    // A phone that can switch ERPs (developer, or a multi-ERP user): pick up the saved
+    // ERP list and whichever company was open last.
+    final isDev = await Store.isDeveloper();
+    if (isDev || await Store.isRoam()) {
+      _canSwitch = true;
+      _roamAnyHost = isDev;
       _companies = await Store.companies();
       final last = await Store.company();
       setState(() {
@@ -102,12 +106,16 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     if (!mounted) return;
     switch (s) {
       case Active(:final company, :final agent):
-        await Store.saveCompany(company);
+        await Store.demoteToSingle(company);
         _agent = agent;
         final tracking = agent?.tracking ?? false;
         final needConsent = tracking && !await Store.agentConsented();
         if (!mounted) return;
         setState(() {
+          // A single-ERP (or folded-back) session: no picker, site-locked.
+          _canSwitch = false;
+          _roamAnyHost = false;
+          _companies = [];
           _company = company;
           _mode = needConsent ? _Mode.agentConsent : _Mode.erp;
         });
@@ -119,10 +127,20 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
       case Developer(:final companies):
         await Store.saveCompanies(companies);
         setState(() {
-          _developer = true;
+          _canSwitch = true;
+          _roamAnyHost = true;
           _companies = companies;
           _notice = null;
-          // Don't yank the developer out of an ERP they're using; just refresh the list.
+          // Don't yank the user out of an ERP they're using; just refresh the list.
+          if (_mode != _Mode.erp) _mode = _Mode.chooser;
+        });
+      case Roam(:final companies):
+        await Store.promoteToRoam(companies);
+        setState(() {
+          _canSwitch = true;
+          _roamAnyHost = false;
+          _companies = companies;
+          _notice = null;
           if (_mode != _Mode.erp) _mode = _Mode.chooser;
         });
       case SignedOut(:final message):
@@ -154,7 +172,7 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     if (state == AppLifecycleState.resumed) {
       final away = _pausedAt == null ? Duration.zero : DateTime.now().difference(_pausedAt!);
       if (_appLock && _mode == _Mode.erp && away > const Duration(minutes: 1)) setState(() => _locked = true);
-      if ((_company != null || _developer) && DateTime.now().difference(_lastCheck) > const Duration(minutes: 5)) _check();
+      if ((_company != null || _canSwitch) && DateTime.now().difference(_lastCheck) > const Duration(minutes: 5)) _check();
     }
   }
 
@@ -164,7 +182,8 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
         await Store.saveSession(r.token, company);
         unawaited(PushService.register());
         setState(() {
-          _developer = false;
+          _canSwitch = false;
+          _roamAnyHost = false;
           _companies = [];
           _company = company;
           _notice = null;
@@ -175,7 +194,20 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
         await Store.saveDeveloper(r.token, companies);
         unawaited(PushService.register());
         setState(() {
-          _developer = true;
+          _canSwitch = true;
+          _roamAnyHost = true;
+          _companies = companies;
+          _company = null;
+          _notice = null;
+          _mode = _Mode.chooser;
+          _lastCheck = DateTime.now();
+        });
+      case RoamResult(:final companies):
+        await Store.saveRoam(r.token, companies);
+        unawaited(PushService.register());
+        setState(() {
+          _canSwitch = true;
+          _roamAnyHost = false;
           _companies = companies;
           _company = null;
           _notice = null;
@@ -201,7 +233,8 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
     await Store.clearSession();
     unawaited(PushService.clear());
     setState(() {
-      _developer = false;
+      _canSwitch = false;
+      _roamAnyHost = false;
       _companies = [];
       _company = null;
       _notice = null;
@@ -232,7 +265,13 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
           config: _agent ?? AgentConfig.off(),
           onAccepted: _onAgentConsented),
       _Mode.lookup => LookupScreen(onResult: _onResolved, notice: _notice),
-      _Mode.chooser => ChooserScreen(companies: _companies, onPick: _openCompany, onSignOut: _signOut),
+      _Mode.chooser => ChooserScreen(
+          companies: _companies,
+          onPick: _openCompany,
+          onSignOut: _signOut,
+          subtitle: _roamAnyHost
+              ? 'Developer mode — open any company and browse freely. You can switch back here any time.'
+              : 'Choose an ERP to open. You can switch between your ERPs here any time.'),
       _Mode.disabled => MessageScreen(
           icon: Icons.block,
           title: 'Access turned off',
@@ -251,8 +290,9 @@ class _EthiopiaErpAppState extends State<EthiopiaErpApp> with WidgetsBindingObse
               company: c!,
               appLock: _appLock,
               onAppLockChanged: _setAppLock,
-              developer: _developer,
-              onSwitch: _developer ? _backToChooser : null),
+              canSwitch: _canSwitch,
+              roamAnyHost: _roamAnyHost,
+              onSwitch: _canSwitch ? _backToChooser : null),
     };
 
     return MaterialApp(
