@@ -6,7 +6,7 @@ class Brand {
   static const gold = Color(0xFFF5B700);
   static const green = Color(0xFF078930);
   static const red = Color(0xFFDA121A);
-  static const appName = 'Ethiopia ERP';
+  static const appName = 'ERP App';
 }
 
 ThemeData themeFor(Color primary) => ThemeData(
